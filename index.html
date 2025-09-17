@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Image Analyzer</title>
+  <style>
+    /* Style the tab */
+    .tab-buttons {
+      overflow: hidden;
+      border: 1px solid #ccc;
+      background-color: #f1f1f1;
+    }
+
+    /* Style the buttons inside the tab */
+    .tab-buttons button {
+      background-color: inherit;
+      float: left;
+      border: none;
+      outline: none;
+      cursor: pointer;
+      padding: 14px 16px;
+      transition: 0.3s;
+    }
+
+    /* Change background color of buttons on hover */
+    .tab-buttons button:hover {
+      background-color: #ddd;
+    }
+
+    /* Create an active/current tablink class */
+    .tab-buttons button.active {
+      background-color: #ccc;
+    }
+
+    /* Style the tab content */
+    .tab-content {
+      display: none;
+      padding: 6px 12px;
+      border: 1px solid #ccc;
+      border-top: none;
+    }
+  </style>
+</head>
+<body>
+  <h2>Upload an image</h2>
+  <input type="file" id="fileInput" onchange="previewFile()">
+  <button onclick="analyze()">Analyze Image</button>
+  
+  <img id="previewImage" src="" alt="Image preview" style="max-width: 300px; margin-top: 10px; display: none;">
+  
+  <div id="loader" style="display: none; margin-top: 10px;">
+    Analyzing... please wait.
+  </div>
+
+  <div id="tabs" style="display: none; margin-top: 10px;">
+    <div class="tab-buttons">
+      <button class="tab-button" onclick="openTab(event, 'description')">Description</button>
+      <button class="tab-button" onclick="openTab(event, 'json')">Json-style</button>
+      <button class="tab-button" onclick="openTab(event, 'html')">HTML</button>
+      <button class="tab-button" onclick="openTab(event, 'css')">CSS</button>
+      <button class="tab-button" onclick="openTab(event, 'javascript')">JavaScript</button>
+    </div>
+
+    <div id="description" class="tab-content"></div>
+    <div id="json" class="tab-content"></div>
+    <div id="html" class="tab-content"></div>
+    <div id="css" class="tab-content"></div>
+    <div id="javascript" class="tab-content"></div>
+  </div>
+
+  <div id="output"></div>
+
+  <script>
+    function previewFile() {
+      const preview = document.getElementById('previewImage');
+      const file = document.getElementById('fileInput').files[0];
+      const reader = new FileReader();
+
+      reader.addEventListener("load", function () {
+        preview.src = reader.result;
+        preview.style.display = 'block';
+      }, false);
+
+      if (file) {
+        reader.readAsDataURL(file);
+      }
+    }
+
+    function openTab(evt, tabName) {
+      var i, tabcontent, tablinks;
+      tabcontent = document.getElementsByClassName("tab-content");
+      for (i = 0; i < tabcontent.length; i++) {
+        tabcontent[i].style.display = "none";
+      }
+      tablinks = document.getElementsByClassName("tab-button");
+      for (i = 0; i < tablinks.length; i++) {
+        tablinks[i].className = tablinks[i].className.replace(" active", "");
+      }
+      document.getElementById(tabName).style.display = "block";
+      evt.currentTarget.className += " active";
+    }
+
+    async function analyze() {
+      const fileInput = document.getElementById("fileInput");
+      if (!fileInput.files.length) return alert("Pick a file first!");
+
+      document.getElementById("loader").style.display = "block";
+      document.getElementById("output").innerHTML = "";
+      document.getElementById("tabs").style.display = "none";
+
+
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+
+      try {
+        const res = await fetch("http://127.0.0.1:8000/test-image", {
+          method: "POST",
+          body: formData
+        });
+
+        if (!res.ok) {
+            const errorData = await res.json();
+            throw new Error(`HTTP ${res.status}: ${errorData.details || res.statusText}`);
+        }
+
+        const data = await res.json();
+        
+        if (!data.choices || data.choices.length === 0) {
+            console.error("Invalid response structure from API:", data);
+            throw new Error("Received an invalid response from the analysis server.");
+        }
+
+        const content = data.choices[0].message.content;
+        const usage = data.usage;
+
+        document.getElementById("tabs").style.display = "block";
+
+        const sections = content.split(/###\s+/).filter(s => s.trim() !== '');
+
+        let description = '';
+        let json = '';
+        let html = '';
+        let css = '';
+        let javascript = '';
+
+        sections.forEach(section => {
+            if (section.startsWith('Description of the UI')) {
+                description = section.replace(/^Description of the UI\s*/, '');
+            } else if (section.startsWith('JSON Data')) {
+                json = section.replace(/^JSON Data\s*/, '');
+            } else if (section.startsWith('HTML')) {
+                html = section.replace(/^HTML\s*/, '');
+            } else if (section.startsWith('CSS')) {
+                css = section.replace(/^CSS\s*/, '');
+            } else if (section.startsWith('JavaScript')) {
+                javascript = section.replace(/^JavaScript\s*/, '');
+            }
+        });
+
+        document.getElementById("description").innerHTML = `<pre>${description.trim()}</pre>`;
+        document.getElementById("json").innerHTML = `<pre>${json.trim()}</pre>`;
+        document.getElementById("html").innerHTML = `<pre>${html.trim()}</pre>`;
+        document.getElementById("css").innerHTML = `<pre>${css.trim()}</pre>`;
+        document.getElementById("javascript").innerHTML = `<pre>${javascript.trim()}</pre>`;
+
+        const formattedOutput = `
+<h3>Usage Statistics</h3>
+<pre>
+Prompt Tokens: ${usage.prompt_tokens}
+Completion Tokens: ${usage.completion_tokens}
+Total Tokens: ${usage.total_tokens}
+</pre>
+`;
+
+        document.getElementById("output").innerHTML = formattedOutput;
+        document.querySelector('.tab-button').click();
+
+      } catch (err) {
+        document.getElementById("output").innerHTML = `<p style="color: red;">❌ Error: ${err.message}</p>`;
+      } finally {
+        document.getElementById("loader").style.display = "none";
+      }
+    }
+  </script>
+</body>
+</html>
